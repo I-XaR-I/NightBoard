@@ -16,7 +16,8 @@
 - [x] Scaffold `src/core/`, `src/render/`, `src/ui/`, and `tests/` directories
 - [x] Implement minimal fullscreen/windowed dark blackboard shell (`GtkApplication` + `GtkDrawingArea`)
 - [x] Verify headless core unit test build and pass all 13 tests on macOS ARM64 (`clang++`)
-- [ ] Verify automated GitHub Actions `.deb` build and CTest run on `ubuntu-22.04`
+- [x] Fix GTK 4.6 CI compile errors (`GDK_SOURCE_ERASER` removal & `G_CALLBACK` macro-comma lambdas)
+- [ ] Verify green GitHub Actions `.deb` build and CTest run on `ubuntu-22.04`
 
 ## Milestone 2: Core Data Model & Rendering Engine
 - [x] Implement `src/core/types.hpp`, `stroke`, `document`, `viewport`, and `app_state`

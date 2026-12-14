@@ -125,3 +125,22 @@ Added Linux Mint desktop integration assets (minimal geometric SVG icon and `.de
 ### Next Steps
 - Push `main` to GitHub (`git push -u origin main`) to trigger the first `Build Linux Mint amd64 .deb` GitHub Actions run.
 - Download `nightboard_amd64.deb` from the workflow artifacts and install/test on the Linux Mint VMware VM.
+
+---
+
+## Entry #4 — 2026-12-14 — Fix GTK 4.6 CI Compile Errors (`canvas_widget.cpp` & `toolbar.cpp`)
+
+### Summary
+Fixed the two compiler errors reported by the first GitHub Actions `ubuntu-22.04` GTK 4.6 build (where 16/18 targets had compiled cleanly) and audited all `G_CALLBACK(...)` calls and `GDK_*` enums across `src/` for GTK 4.6 compliance.
+
+### Changes Made
+- `src/ui/canvas_widget.cpp` — Removed deprecated GTK 3 enum `GDK_SOURCE_ERASER`; stylus/eraser event detection in `on_legacy_event` now uses GTK 4's `gdk_event_get_device_tool(event) != nullptr` and `GDK_SOURCE_PEN`, paired with `gdk_device_tool_get_tool_type(tool) == GDK_DEVICE_TOOL_TYPE_ERASER` for eraser-tip classification.
+- `src/ui/toolbar.hpp`, `src/ui/toolbar.cpp` — Replaced all 5 inline lambda `G_CALLBACK(...)` expressions (and `std::pair` destroy-notify lambdas) with named static member callbacks (`on_popover_show_cb`, `on_palm_btn_clicked_cb`, `on_tool_btn_clicked_cb`, `on_swatch_btn_clicked_cb`, `on_size_btn_clicked_cb`), small POD data structs (`ToolDrawData`, `ToolClickData`), and templated destroy helpers, eliminating all preprocessor macro-comma issues.
+- `tasks.md` — Recorded completion of GTK 4.6 CI compile fixes.
+
+### Verification Outcomes
+- Audited every `G_CALLBACK(...)` and `GDK_*` symbol across `src/ui/` and `src/main.cpp`: zero remaining inline lambdas inside macros and zero invalid GTK 4 enums.
+- Re-ran macOS ARM64 headless core unit tests (`clang++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion`) — **0 warnings, 13/13 tests passed**.
+
+### Next Steps
+- Push to `origin/main` to trigger a fresh `ubuntu-22.04` GitHub Actions build and generate `nightboard_amd64.deb`.

@@ -1,7 +1,6 @@
 #include "ui/toolbar.hpp"
 
 #include <cstddef>
-#include <utility>
 
 namespace nb {
 
@@ -9,6 +8,17 @@ namespace {
 
 constexpr ColorRGBA kIconActive{0.96f, 0.97f, 0.99f, 1.0f};
 constexpr ColorRGBA kIconInactive{0.72f, 0.76f, 0.82f, 0.90f};
+
+struct ToolDrawData {
+    AppState* state = nullptr;
+    ToolType tool = ToolType::Pen;
+    IconKind icon = IconKind::Pen;
+};
+
+struct ToolClickData {
+    Toolbar* toolbar = nullptr;
+    ToolType tool = ToolType::Pen;
+};
 
 struct SwatchData {
     Toolbar* toolbar = nullptr;
@@ -24,10 +34,20 @@ struct SizeData {
     std::size_t index = 0;
 };
 
+template <typename T>
+void destroy_ptr_cb(gpointer p) {
+    delete static_cast<T*>(p);
+}
+
+template <typename T>
+void destroy_closure_ptr_cb(gpointer p, GClosure* /*closure*/) {
+    delete static_cast<T*>(p);
+}
+
 void draw_tool_icon_cb(GtkDrawingArea* /*area*/, cairo_t* cr, int w, int h, gpointer user_data) {
-    auto* binding = static_cast<std::pair<AppState*, std::pair<ToolType, IconKind>>*>(user_data);
-    const bool active = (binding->first->active_tool() == binding->second.first);
-    draw_geometric_icon(cr, binding->second.second, static_cast<double>(w), static_cast<double>(h),
+    auto* d = static_cast<ToolDrawData*>(user_data);
+    const bool active = (d->state->active_tool() == d->tool);
+    draw_geometric_icon(cr, d->icon, static_cast<double>(w), static_cast<double>(h),
                         active ? kIconActive : kIconInactive);
 }
 
@@ -99,6 +119,49 @@ void draw_size_btn_cb(GtkDrawingArea* /*area*/, cairo_t* cr, int w, int h, gpoin
 
 } // namespace
 
+void Toolbar::on_popover_show_cb(GtkWidget* /*popover*/, gpointer user_data) {
+    static_cast<Toolbar*>(user_data)->rebuild_popover_contents();
+}
+
+void Toolbar::on_palm_btn_clicked_cb(GtkButton* /*button*/, gpointer user_data) {
+    static_cast<Toolbar*>(user_data)->on_palm_mode_clicked();
+}
+
+void Toolbar::on_tool_btn_clicked_cb(GtkButton* /*button*/, gpointer user_data) {
+    auto* d = static_cast<ToolClickData*>(user_data);
+    d->toolbar->on_tool_clicked(d->tool);
+}
+
+void Toolbar::on_swatch_btn_clicked_cb(GtkButton* /*button*/, gpointer user_data) {
+    auto* d = static_cast<SwatchData*>(user_data);
+    if (d->is_highlighter) {
+        d->state->set_highlighter_color_index(d->index);
+    } else {
+        d->state->set_pen_color_index(d->index);
+    }
+    d->toolbar->refresh();
+    if (d->toolbar->on_state_changed_) {
+        d->toolbar->on_state_changed_();
+    }
+    gtk_popover_popdown(GTK_POPOVER(d->toolbar->popover_));
+}
+
+void Toolbar::on_size_btn_clicked_cb(GtkButton* /*button*/, gpointer user_data) {
+    auto* d = static_cast<SizeData*>(user_data);
+    if (d->tool == ToolType::Pen) {
+        d->state->set_pen_width_index(d->index);
+    } else if (d->tool == ToolType::Highlighter) {
+        d->state->set_highlighter_width_index(d->index);
+    } else if (d->tool == ToolType::Eraser) {
+        d->state->set_eraser_size_index(d->index);
+    }
+    d->toolbar->refresh();
+    if (d->toolbar->on_state_changed_) {
+        d->toolbar->on_state_changed_();
+    }
+    gtk_popover_popdown(GTK_POPOVER(d->toolbar->popover_));
+}
+
 Toolbar::Toolbar(AppState& state, std::function<void()> on_state_changed)
     : state_(state), on_state_changed_(std::move(on_state_changed)) {
     container_ = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
@@ -145,12 +208,7 @@ Toolbar::Toolbar(AppState& state, std::function<void()> on_state_changed)
     gtk_popover_set_child(GTK_POPOVER(popover_), popover_box_);
     gtk_menu_button_set_popover(GTK_MENU_BUTTON(options_menu_btn_), popover_);
 
-    g_signal_connect(
-        popover_, "show",
-        G_CALLBACK(+[](GtkWidget* /*pop*/, gpointer data) {
-            static_cast<Toolbar*>(data)->rebuild_popover_contents();
-        }),
-        this);
+    g_signal_connect(popover_, "show", G_CALLBACK(&Toolbar::on_popover_show_cb), this);
 
     gtk_box_append(GTK_BOX(container_), options_menu_btn_);
 
@@ -168,12 +226,7 @@ Toolbar::Toolbar(AppState& state, std::function<void()> on_state_changed)
         GTK_DRAWING_AREA(palm_icon_area_), draw_palm_icon_cb, &state_, nullptr);
     gtk_button_set_child(GTK_BUTTON(palm_btn_), palm_icon_area_);
 
-    g_signal_connect(
-        palm_btn_, "clicked",
-        G_CALLBACK(+[](GtkButton* /*btn*/, gpointer data) {
-            static_cast<Toolbar*>(data)->on_palm_mode_clicked();
-        }),
-        this);
+    g_signal_connect(palm_btn_, "clicked", G_CALLBACK(&Toolbar::on_palm_btn_clicked_cb), this);
     gtk_box_append(GTK_BOX(container_), palm_btn_);
 
     rebuild_popover_contents();
@@ -189,27 +242,20 @@ GtkWidget* Toolbar::create_tool_button(ToolType tool, IconKind icon, const char*
     gtk_drawing_area_set_content_width(GTK_DRAWING_AREA(area), 24);
     gtk_drawing_area_set_content_height(GTK_DRAWING_AREA(area), 24);
 
-    auto* draw_data = new std::pair<AppState*, std::pair<ToolType, IconKind>>(&state_, {tool, icon});
+    auto* draw_data = new ToolDrawData{&state_, tool, icon};
     gtk_drawing_area_set_draw_func(
         GTK_DRAWING_AREA(area),
         draw_tool_icon_cb,
         draw_data,
-        +[](gpointer p) {
-            delete static_cast<std::pair<AppState*, std::pair<ToolType, IconKind>>*>(p);
-        });
+        &destroy_ptr_cb<ToolDrawData>);
     gtk_button_set_child(GTK_BUTTON(btn), area);
 
-    auto* click_data = new std::pair<Toolbar*, ToolType>(this, tool);
+    auto* click_data = new ToolClickData{this, tool};
     g_signal_connect_data(
         btn, "clicked",
-        G_CALLBACK(+[](GtkButton* /*b*/, gpointer data) {
-            auto* pair = static_cast<std::pair<Toolbar*, ToolType>*>(data);
-            pair->first->on_tool_clicked(pair->second);
-        }),
+        G_CALLBACK(&Toolbar::on_tool_btn_clicked_cb),
         click_data,
-        +[](gpointer p, GClosure* /*closure*/) {
-            delete static_cast<std::pair<Toolbar*, ToolType>*>(p);
-        },
+        &destroy_closure_ptr_cb<ToolClickData>,
         static_cast<GConnectFlags>(0));
 
     return btn;
@@ -282,28 +328,18 @@ void Toolbar::rebuild_popover_contents() {
 
             auto* draw_data = new SwatchData{this, &state_, is_hl, i};
             gtk_drawing_area_set_draw_func(
-                GTK_DRAWING_AREA(area), draw_swatch_btn_cb, draw_data,
-                +[](gpointer p) { delete static_cast<SwatchData*>(p); });
+                GTK_DRAWING_AREA(area),
+                draw_swatch_btn_cb,
+                draw_data,
+                &destroy_ptr_cb<SwatchData>);
             gtk_button_set_child(GTK_BUTTON(btn), area);
 
             auto* click_data = new SwatchData{this, &state_, is_hl, i};
             g_signal_connect_data(
                 btn, "clicked",
-                G_CALLBACK(+[](GtkButton* /*b*/, gpointer data) {
-                    auto* d = static_cast<SwatchData*>(data);
-                    if (d->is_highlighter) {
-                        d->state->set_highlighter_color_index(d->index);
-                    } else {
-                        d->state->set_pen_color_index(d->index);
-                    }
-                    d->toolbar->refresh();
-                    if (d->toolbar->on_state_changed_) {
-                        d->toolbar->on_state_changed_();
-                    }
-                    gtk_popover_popdown(GTK_POPOVER(d->toolbar->popover_));
-                }),
+                G_CALLBACK(&Toolbar::on_swatch_btn_clicked_cb),
                 click_data,
-                +[](gpointer p, GClosure* /*c*/) { delete static_cast<SwatchData*>(p); },
+                &destroy_closure_ptr_cb<SwatchData>,
                 static_cast<GConnectFlags>(0));
 
             gtk_box_append(GTK_BOX(row), btn);
@@ -342,30 +378,18 @@ void Toolbar::rebuild_popover_contents() {
 
             auto* draw_data = new SizeData{this, &state_, tool, i};
             gtk_drawing_area_set_draw_func(
-                GTK_DRAWING_AREA(area), draw_size_btn_cb, draw_data,
-                +[](gpointer p) { delete static_cast<SizeData*>(p); });
+                GTK_DRAWING_AREA(area),
+                draw_size_btn_cb,
+                draw_data,
+                &destroy_ptr_cb<SizeData>);
             gtk_button_set_child(GTK_BUTTON(btn), area);
 
             auto* click_data = new SizeData{this, &state_, tool, i};
             g_signal_connect_data(
                 btn, "clicked",
-                G_CALLBACK(+[](GtkButton* /*b*/, gpointer data) {
-                    auto* d = static_cast<SizeData*>(data);
-                    if (d->tool == ToolType::Pen) {
-                        d->state->set_pen_width_index(d->index);
-                    } else if (d->tool == ToolType::Highlighter) {
-                        d->state->set_highlighter_width_index(d->index);
-                    } else if (d->tool == ToolType::Eraser) {
-                        d->state->set_eraser_size_index(d->index);
-                    }
-                    d->toolbar->refresh();
-                    if (d->toolbar->on_state_changed_) {
-                        d->toolbar->on_state_changed_();
-                    }
-                    gtk_popover_popdown(GTK_POPOVER(d->toolbar->popover_));
-                }),
+                G_CALLBACK(&Toolbar::on_size_btn_clicked_cb),
                 click_data,
-                +[](gpointer p, GClosure* /*c*/) { delete static_cast<SizeData*>(p); },
+                &destroy_closure_ptr_cb<SizeData>,
                 static_cast<GConnectFlags>(0));
 
             gtk_box_append(GTK_BOX(row), btn);

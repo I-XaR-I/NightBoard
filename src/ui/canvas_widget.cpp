@@ -229,9 +229,7 @@ gboolean CanvasWidget::on_legacy_event(GtkEventControllerLegacy* /*controller*/,
     GdkDevice* device = gdk_event_get_device(event);
     GdkDeviceTool* tool = gdk_event_get_device_tool(event);
     const GdkInputSource source = device ? gdk_device_get_source(device) : GDK_SOURCE_MOUSE;
-    const bool is_stylus_event = (tool != nullptr) ||
-                                 (source == GDK_SOURCE_PEN) ||
-                                 (source == GDK_SOURCE_ERASER);
+    const bool is_stylus_event = (tool != nullptr) || (source == GDK_SOURCE_PEN);
 
     // Handle explicit stylus proximity-out (GtkGestureStylus does not emit a proximity-out signal)
     if (type == GDK_PROXIMITY_OUT && is_stylus_event) {

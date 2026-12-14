@@ -24,6 +24,12 @@ public:
     void refresh();
 
 private:
+    static void on_popover_show_cb(GtkWidget* popover, gpointer user_data);
+    static void on_palm_btn_clicked_cb(GtkButton* button, gpointer user_data);
+    static void on_tool_btn_clicked_cb(GtkButton* button, gpointer user_data);
+    static void on_swatch_btn_clicked_cb(GtkButton* button, gpointer user_data);
+    static void on_size_btn_clicked_cb(GtkButton* button, gpointer user_data);
+
     GtkWidget* create_tool_button(ToolType tool, IconKind icon, const char* tooltip);
     void rebuild_popover_contents();
     void on_tool_clicked(ToolType tool);
