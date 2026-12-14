@@ -1,0 +1,82 @@
+/* NightBoard — Distraction-Free Matte Dark Blackboard Stylesheet */
+
+window.nightboard-window {
+    background-color: #161A1E;
+}
+
+.nb-toolbar {
+    background-color: rgba(26, 31, 38, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 14px;
+    padding: 6px 8px;
+}
+
+.nb-tool-btn,
+.nb-icon-btn {
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 4px;
+    box-shadow: none;
+}
+
+.nb-tool-btn:hover,
+.nb-icon-btn:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.nb-tool-btn:checked,
+.nb-tool-btn.active {
+    background-color: rgba(255, 255, 255, 0.15);
+    border-color: rgba(255, 255, 255, 0.22);
+}
+
+.nb-toolbar-sep {
+    background-color: rgba(255, 255, 255, 0.12);
+    min-width: 1px;
+    margin-top: 7px;
+    margin-bottom: 7px;
+    margin-left: 4px;
+    margin-right: 4px;
+}
+
+popover.nb-popover > contents {
+    background-color: #1E242C;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 12px;
+    padding: 10px 12px;
+    box-shadow: none;
+}
+
+.nb-popover-section-label {
+    color: rgba(235, 240, 246, 0.62);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.6px;
+    margin-bottom: 4px;
+}
+
+.nb-swatch-btn,
+.nb-size-btn {
+    background-color: transparent;
+    background-image: none;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 2px;
+    box-shadow: none;
+}
+
+.nb-swatch-btn:hover,
+.nb-size-btn:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.nb-size-btn.selected {
+    background-color: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.22);
+}

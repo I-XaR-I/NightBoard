@@ -52,3 +52,50 @@ Initialized the NightBoard workspace and Git repository, created project trackin
 - Await user confirmation of the recommended tech stack and architecture plan.
 - Receive GitHub repository URL to link `origin` and push commits.
 - Proceed to Milestone 1 scaffolding in Prompt #2.
+
+---
+
+## Entry #2 — 2026-12-14 — GitHub Remote Setup & Full Prototype v1 Vertical Slice Scaffold
+
+### Summary
+Configured local Git author identity and linked the GitHub `origin` remote, created the CMake/Ninja build system and `README.md`, implemented the complete pure-C++20 core engine with 13 passing headless unit tests verified on macOS ARM64, and implemented the full Prototype v1 Cairo renderer and GTK 4.6-compatible UI shell ready for first native compilation on Linux Mint x86_64.
+
+### Git & Remote Setup
+- Verified `.gitignore` is present and covers CMake/Ninja build trees, binaries, IDE metadata, and macOS/Linux temporary files.
+- Configured local repository Git identity to `Aakash <aakashdubey9989@gmail.com>` and amended the initial commit (`9ca044a`).
+- Attached remote `origin` -> `https://github.com/I-XaR-I/NightBoard.git` (confirmed reachable & empty via non-interactive `git ls-remote`).
+- Note: Interactive HTTPS push requires one-time GitHub authentication from the user's terminal (no PAT/SSH key is stored in macOS Keychain yet).
+
+### Files Created
+- **Build & Documentation:**
+  - `CMakeLists.txt` — C++20 configuration defining `nightboard_core`, `nightboard_tests` (zero GTK/Cairo dependencies), and `nightboard` (GTK 4 >= 4.6 + Cairo via `pkg-config`, with automatic `style.css` copy).
+  - `README.md` — Linux Mint x86_64 one-line dependency/build/test/run instructions (including `--software-render`), keyboard shortcuts, and macOS headless test command.
+- **Core Engine (`src/core/` — pure C++20, zero GUI dependencies):**
+  - `src/core/types.hpp` — `Vec2`, `Rect`/AABB, `ColorRGBA`, `ToolType`, `InputMode`, `DeviceKind`, `EventPhase`, `InputEvent`.
+  - `src/core/stroke.hpp`, `src/core/stroke.cpp` — `Stroke`, pressure-modulated width rules, `StrokeSmoother` (exponential filter + distance decimation), quadratic midpoint Bezier builder, and incremental dirty bounds.
+  - `src/core/viewport.hpp`, `src/core/viewport.cpp` — World/screen coordinate transforms and pan offset updates.
+  - `src/core/document.hpp`, `src/core/document.cpp` — Vector stroke store, AABB visibility culling, ID-based stroke removal (for stray-touch rollback), and segment-splitting vector eraser (including mid-segment clipping across long spans).
+  - `src/core/input_router.hpp`, `src/core/input_router.cpp` — Deterministic layered palm-rejection state machine: stylus proximity lockout, 400 ms post-lift cooldown, persistent suppressed-palm tracking, 80 ms active & committed stray-touch rollback, hardware eraser-tip auto-override, Spacebar pan override, and 3 input modes (`SmartStylusTouch`, `StylusOnlyDraw`, `TouchAndPenDraw`).
+  - `src/core/app_state.hpp`, `src/core/app_state.cpp` — Curated dark-board chalk/highlighter color presets, stroke/eraser width presets, and input mode state.
+- **Headless Unit Tests (`tests/`):**
+  - `tests/test_framework.hpp`, `tests/test_main.cpp`
+  - `tests/test_palm_rejection.cpp` (5 test suites)
+  - `tests/test_document_eraser.cpp` (5 test suites)
+  - `tests/test_stroke_smoothing.cpp` (3 test suites)
+- **Cairo Rendering Engine (`src/render/`):**
+  - `src/render/canvas_renderer.hpp`, `src/render/canvas_renderer.cpp` — Offscreen DPI-scaled backing surface, $O(1)$ incremental active-stroke overlay, isolated uniform-alpha highlighter compositing, dirty-rect partial repaints, shift-blit panning, and subtle eraser/pen hover overlays.
+  - `src/render/icon_renderer.hpp`, `src/render/icon_renderer.cpp` — Programmatic geometric Cairo vector icons for Pen, Highlighter, Eraser, Hand, Palm Rejection modes, color swatches, and size dots (zero emojis).
+- **GTK 4.6+ UI Shell (`src/ui/` & `src/main.cpp`):**
+  - `src/ui/style.css` — Flat matte charcoal (`#161A1E`) blackboard and dark floating pill toolbar styling.
+  - `src/ui/canvas_widget.hpp`, `src/ui/canvas_widget.cpp` — `GtkDrawingArea` wired to `GtkGestureStylus` (with `get_backlog()` high-frequency sampling and eraser tool detection) and `GtkEventControllerLegacy` (raw X11/Wayland touch sequences, non-emulated mouse events, `GDK_PROXIMITY_OUT`, and GTK 4.6/4.12 coordinate-translation guard).
+  - `src/ui/toolbar.hpp`, `src/ui/toolbar.cpp` — Floating `GtkOverlay` pill toolbar with geometric tool buttons, `GtkMenuButton`-hosted color/size `GtkPopover`, and palm-rejection mode cycle button.
+  - `src/ui/main_window.hpp`, `src/ui/main_window.cpp` — `GtkApplicationWindow`, CSS loader with embedded fallback, and keyboard shortcuts (`1`–`4`, `Space`, `F11`, `Ctrl+Q`).
+  - `src/main.cpp` — CLI `--software-render` (`g_setenv("GSK_RENDERER", "cairo", TRUE)`) and GLib 2.72/2.74-compatible `GtkApplication` bootstrap.
+
+### Verification Outcomes
+- **macOS ARM64 Headless Build & Tests:** Compiled with Apple Clang (`clang++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion`) with **0 warnings**; **13/13 unit tests passed**.
+- **GTK 4 GUI Target:** GTK 4 is not installed on this macOS machine; all GTK 4.6+ / Cairo / C++20 headers and API guards were audited for both Linux Mint 21.x (GTK 4.6 / GLib 2.72) and Linux Mint 22.x (GTK 4.14 / GLib 2.80) and are ready for first native x86_64 compilation on the Linux Mint VM.
+
+### Next Steps
+- Push commits to GitHub once authenticated locally (`git push -u origin main`).
+- Pull on Linux Mint VMware VM, run CMake/Ninja build, run CTest, and test drawing, highlighting, erasing, panning, and `--software-render`.
