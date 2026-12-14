@@ -144,3 +144,39 @@ Fixed the two compiler errors reported by the first GitHub Actions `ubuntu-22.04
 
 ### Next Steps
 - Push to `origin/main` to trigger a fresh `ubuntu-22.04` GitHub Actions build and generate `nightboard_amd64.deb`.
+
+---
+
+## Entry #5 — 2026-12-14 — Prototype v2: Continuous Eraser + Swipe-to-Clear, Infinite Canvas Fix, Sliders, Hex Color Picker & Floating Background Settings
+
+### Summary
+Following hands-on testing of the `.deb` on Linux Mint, resolved both critical bugs (continuous multi-pass eraser reliability and infinite canvas persistence/panning) and delivered all four Prototype v2 UI/feature upgrades: smooth `GtkScale` size sliders, a 44-tile Cairo hexagonal honeycomb color picker, an Eraser second-click popover with auto-disarming Swipe-to-Clear mode, and a floating Settings modal featuring world-anchored infinite Background styles (`Plain`, `Dot Matrix`, `Infinite Ruled`) with independent 2-color custom themes per style.
+
+### Root Causes & Bug Fixes
+1. **Continuous Pixel-Style Eraser (`src/core/document.cpp`, `src/core/input_router.cpp`, `src/ui/canvas_widget.cpp`):**
+   - Replaced coarse point-deletion splitting in `Document::erase_along_segment` with an exact **convex-capsule segment clipper** (binary-searching exact `[t_enter, t_exit]` crossings along every stroke segment to sub-pixel precision), always recomputing fragment AABBs and inflating `dirty_world_bounds` by `eraser_radius + 4 px`.
+   - Hardened `InputRouter` and `CanvasWidget` against stuck pointer states: connected `GtkGesture::cancel` on `GtkGestureStylus`, added `GDK_BUTTON1_MASK` / `GDK_BUTTON2_MASK` resync guards on `GDK_MOTION_NOTIFY`, flushed stale primary presses, and added stale stylus proximity recovery (> 500 ms after lift without `GDK_PROXIMITY_OUT`).
+2. **Infinite Canvas Pan Persistence (`src/render/canvas_renderer.cpp`, `src/ui/canvas_widget.cpp`):**
+   - Replaced lossy per-event rounded `pan_shift` with drift-free `CanvasRenderer::pan_to` tracking the exact rasterized `rendered_offset_`, shifting `backing_` only by exact integer deltas while advancing `rendered_offset_` in lockstep, repainting exposed strips with a 6 px safety overlap, and performing a sub-pixel-exact `redraw_full` on `EndPan` (and middle-mouse pan release). Strokes remain strictly in unbounded world coordinates inside `Document`.
+
+### New Features & UI Upgrades
+- **Hexagonal Tile Color Picker (`src/core/hex_palette.hpp/.cpp`, `src/render/icon_renderer.cpp`, `src/ui/hex_picker_widget.hpp/.cpp`):**
+  - Built reusable 44-tile pointy-top honeycomb palettes (`ink_hex_palette()` for Pen/Highlighter and `board_hex_palette()` for Background themes) with exact geometric point-in-hexagon hit-testing, crisp hover ring, and high-contrast double-ring selection outline.
+- **Size Sliders (`src/core/app_state.hpp/.cpp`, `src/ui/toolbar.cpp`):**
+  - Replaced hardcoded size presets with continuous `GtkScale` sliders for Pen (`1.0–18.0 px`), Highlighter (`8.0–48.0 px`), and Eraser (`6.0–64.0 px`), paired with live monospace `px` readouts and dynamic geometric dot previews.
+- **Eraser Second-Click Popover & Swipe-to-Clear (`src/ui/toolbar.cpp`, `src/ui/canvas_widget.cpp`, `src/render/canvas_renderer.cpp`):**
+  - Second click on active Eraser opens a minimal popover with the Eraser size slider and a `Swipe to Clear Board` `GtkSwitch`. When armed, displays a top-center floating pill cue and live swipe progress trail; swiping >= 220 px wipes the board and auto-disarms back to normal erasing (`Esc` or tool switch cancels cleanly).
+- **Floating Settings Modal & Infinite Background Themes (`src/ui/settings_modal.hpp/.cpp`, `src/render/canvas_renderer.cpp`, `src/ui/main_window.cpp`, `src/ui/style.css`):**
+  - Added a geometric Settings icon button (`IconKind::Settings`) to the floating dock opening a centered matte-dark floating Settings modal (left nav rail with `Background` category, close button / backdrop click / `Esc` dismiss).
+  - Implemented three world-anchored infinite background styles (`Plain`, `Dot Matrix`, `Infinite Ruled`) with live Cairo miniature preview cards, independent 2-color custom themes per style (`Base Color` + `Secondary Tone` / `Dot Color` / `Line Color`) selectable via the hexagonal color picker, and per-style default reset.
+
+### Files Created / Modified
+- **Created:** `src/core/hex_palette.hpp`, `src/core/hex_palette.cpp`, `src/ui/hex_picker_widget.hpp`, `src/ui/hex_picker_widget.cpp`, `src/ui/settings_modal.hpp`, `src/ui/settings_modal.cpp`, `tests/test_hex_and_state.cpp`.
+- **Modified:** `CMakeLists.txt`, `src/core/types.hpp`, `src/core/document.cpp`, `src/core/app_state.hpp`, `src/core/app_state.cpp`, `src/core/input_router.hpp`, `src/core/input_router.cpp`, `src/render/canvas_renderer.hpp`, `src/render/canvas_renderer.cpp`, `src/render/icon_renderer.hpp`, `src/render/icon_renderer.cpp`, `src/ui/canvas_widget.hpp`, `src/ui/canvas_widget.cpp`, `src/ui/toolbar.hpp`, `src/ui/toolbar.cpp`, `src/ui/main_window.hpp`, `src/ui/main_window.cpp`, `src/ui/style.css`, `tests/test_document_eraser.cpp`, `tests/test_palm_rejection.cpp`, `tasks.md`.
+
+### Verification Outcomes
+- **macOS ARM64 Headless Tests:** Compiled with Apple Clang (`clang++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion`) — **0 warnings, 18/18 unit tests passed**, including new regression tests for multi-pass continuous erasing, infinite canvas pan persistence across extreme positive/negative offsets, stale proximity & missed-Up recovery, hex grid hit-testing, and independent 2-color background themes.
+- **GTK 4.6 Compatibility Audit:** Verified all `G_CALLBACK(...)` calls use named static functions, zero `GDK_SOURCE_ERASER` references, and all GTK/GDK APIs comply with GTK 4.6 (`ubuntu-22.04`).
+
+### Next Steps
+- Push to `origin/main` to trigger the automated `ubuntu-22.04` `.deb` build and install/verify Prototype v2 on Linux Mint.

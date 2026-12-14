@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <string>
 
 namespace nb {
 
@@ -96,6 +97,39 @@ struct ColorRGBA {
     float g = 1.0f;
     float b = 1.0f;
     float a = 1.0f;
+
+    static constexpr ColorRGBA from_hex(uint32_t rgb, float alpha = 1.0f) {
+        return {
+            static_cast<float>((rgb >> 16) & 0xFFu) / 255.0f,
+            static_cast<float>((rgb >> 8) & 0xFFu) / 255.0f,
+            static_cast<float>(rgb & 0xFFu) / 255.0f,
+            alpha
+        };
+    }
+
+    [[nodiscard]] bool rgb_near(const ColorRGBA& other, float eps = 0.015f) const {
+        return std::fabs(r - other.r) <= eps &&
+               std::fabs(g - other.g) <= eps &&
+               std::fabs(b - other.b) <= eps;
+    }
+
+    [[nodiscard]] std::string to_hex_string() const {
+        auto to_u8 = [](float v) -> unsigned {
+            return static_cast<unsigned>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
+        };
+        static constexpr char kHex[] = "0123456789ABCDEF";
+        const unsigned rr = to_u8(r);
+        const unsigned gg = to_u8(g);
+        const unsigned bb = to_u8(b);
+        std::string out(7, '#');
+        out[1] = kHex[(rr >> 4) & 0xFu];
+        out[2] = kHex[rr & 0xFu];
+        out[3] = kHex[(gg >> 4) & 0xFu];
+        out[4] = kHex[gg & 0xFu];
+        out[5] = kHex[(bb >> 4) & 0xFu];
+        out[6] = kHex[bb & 0xFu];
+        return out;
+    }
 };
 
 enum class ToolType : uint8_t {
@@ -103,6 +137,17 @@ enum class ToolType : uint8_t {
     Highlighter,
     Eraser,
     Hand
+};
+
+enum class BackgroundStyle : uint8_t {
+    Plain = 0,
+    DotMatrix,
+    InfiniteRuled
+};
+
+struct BackgroundTheme {
+    ColorRGBA primary;
+    ColorRGBA secondary;
 };
 
 enum class InputMode : uint8_t {

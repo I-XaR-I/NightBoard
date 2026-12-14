@@ -55,6 +55,7 @@ public:
     [[nodiscard]] bool stylus_seen_in_session() const { return stylus_seen_in_session_; }
 
     void reset_session();
+    void cancel_active_interaction();
 
     [[nodiscard]] std::vector<RouterAction> process_event(const InputEvent& ev);
 

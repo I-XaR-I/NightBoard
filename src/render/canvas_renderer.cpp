@@ -2,19 +2,33 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <utility>
 
 namespace nb {
 
 namespace {
 
-// Converts a quadratic Bezier (p0, ctrl, p1) to a cubic Bezier for Cairo's cairo_curve_to.
+constexpr double kPi = 3.14159265358979323846;
+constexpr float kDotMatrixSpacing = 28.0f;
+constexpr float kRuledLineSpacing = 36.0f;
+
 void cairo_quad_to(cairo_t* cr, Vec2 p0, Vec2 ctrl, Vec2 p1) {
     const double c1x = static_cast<double>(p0.x) + (2.0 / 3.0) * static_cast<double>(ctrl.x - p0.x);
     const double c1y = static_cast<double>(p0.y) + (2.0 / 3.0) * static_cast<double>(ctrl.y - p0.y);
     const double c2x = static_cast<double>(p1.x) + (2.0 / 3.0) * static_cast<double>(ctrl.x - p1.x);
     const double c2y = static_cast<double>(p1.y) + (2.0 / 3.0) * static_cast<double>(ctrl.y - p1.y);
     cairo_curve_to(cr, c1x, c1y, c2x, c2y, static_cast<double>(p1.x), static_cast<double>(p1.y));
+}
+
+void draw_rounded_rect(cairo_t* cr, double x, double y, double w, double h, double r) {
+    r = std::min(r, 0.5 * std::min(w, h));
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, x + w - r, y + r, r, -0.5 * kPi, 0.0);
+    cairo_arc(cr, x + w - r, y + h - r, r, 0.0, 0.5 * kPi);
+    cairo_arc(cr, x + r, y + h - r, r, 0.5 * kPi, kPi);
+    cairo_arc(cr, x + r, y + r, r, kPi, 1.5 * kPi);
+    cairo_close_path(cr);
 }
 
 } // namespace
@@ -39,7 +53,7 @@ void CanvasRenderer::destroy_surfaces() {
 }
 
 bool CanvasRenderer::ensure_size(int logical_width, int logical_height, int scale_factor,
-                                 const Document& doc, const Viewport& vp) {
+                                 const Document& doc, const Viewport& vp, const BackgroundConfig& bg) {
     logical_width = std::max(logical_width, 1);
     logical_height = std::max(logical_height, 1);
     scale_factor = std::max(scale_factor, 1);
@@ -66,7 +80,7 @@ bool CanvasRenderer::ensure_size(int logical_width, int logical_height, int scal
     cairo_surface_set_device_scale(scratch_surface_, static_cast<double>(scale_), static_cast<double>(scale_));
 
     clear_active_stroke();
-    redraw_full(doc, vp);
+    redraw_full(doc, vp, bg);
     return true;
 }
 
@@ -81,7 +95,7 @@ void CanvasRenderer::set_stroke_color(cairo_t* cr, const ColorRGBA& c, bool forc
 void CanvasRenderer::draw_dot(cairo_t* cr, Vec2 world_pos, float width, const Viewport& vp) {
     const Vec2 s = vp.world_to_screen(world_pos);
     const double r = std::max(0.5, 0.5 * static_cast<double>(width) * static_cast<double>(vp.zoom));
-    cairo_arc(cr, static_cast<double>(s.x), static_cast<double>(s.y), r, 0.0, 2.0 * 3.14159265358979323846);
+    cairo_arc(cr, static_cast<double>(s.x), static_cast<double>(s.y), r, 0.0, 2.0 * kPi);
     cairo_fill(cr);
 }
 
@@ -120,7 +134,6 @@ void CanvasRenderer::draw_stroke_full(cairo_t* cr, const Stroke& stroke,
     if (stroke.points.size() == 1) {
         draw_dot(cr, stroke.points[0].position(), stroke.width_at(0), vp);
     } else if (!stroke.pressure_sensitive || is_highlighter) {
-        // Uniform-width fast path: single combined Cairo path for the whole stroke
         const auto segs = build_quadratic_segments(stroke);
         cairo_set_line_width(cr, std::max(0.75, static_cast<double>(stroke.base_width * vp.zoom)));
         cairo_new_path(cr);
@@ -134,7 +147,6 @@ void CanvasRenderer::draw_stroke_full(cairo_t* cr, const Stroke& stroke,
         }
         cairo_stroke(cr);
     } else {
-        // Variable-width pressure-sensitive stylus stroke
         const auto segs = build_quadratic_segments(stroke);
         for (const auto& seg : segs) {
             draw_quadratic_segment(cr, seg, vp, true);
@@ -148,9 +160,98 @@ void CanvasRenderer::draw_stroke_full(cairo_t* cr, const Stroke& stroke,
     cairo_restore(cr);
 }
 
+void CanvasRenderer::render_background_region(cairo_t* cr,
+                                              const Rect& screen_clip,
+                                              const Viewport& vp,
+                                              const BackgroundConfig& bg) const {
+    const ColorRGBA& c1 = bg.theme.primary;
+    const ColorRGBA& c2 = bg.theme.secondary;
+
+    if (bg.style == BackgroundStyle::Plain && !c1.rgb_near(c2, 0.002f)) {
+        // Subtle vertical two-tone gradient when user customizes Plain's secondary tone
+        cairo_pattern_t* pat = cairo_pattern_create_linear(
+            0.0, 0.0, 0.0, static_cast<double>(std::max(1, height_)));
+        cairo_pattern_add_color_stop_rgba(
+            pat, 0.0, static_cast<double>(c1.r), static_cast<double>(c1.g), static_cast<double>(c1.b), 1.0);
+        cairo_pattern_add_color_stop_rgba(
+            pat, 1.0, static_cast<double>(c2.r), static_cast<double>(c2.g), static_cast<double>(c2.b), 1.0);
+        cairo_set_source(cr, pat);
+        cairo_paint(cr);
+        cairo_pattern_destroy(pat);
+        return;
+    }
+
+    // Solid base color fill
+    cairo_set_source_rgba(cr,
+                          static_cast<double>(c1.r),
+                          static_cast<double>(c1.g),
+                          static_cast<double>(c1.b),
+                          1.0);
+    cairo_paint(cr);
+
+    if (bg.style == BackgroundStyle::Plain) {
+        return;
+    }
+
+    const Rect world_clip = vp.screen_to_world(screen_clip).inflated(4.0f);
+
+    if (bg.style == BackgroundStyle::DotMatrix) {
+        cairo_set_source_rgba(cr,
+                              static_cast<double>(c2.r),
+                              static_cast<double>(c2.g),
+                              static_cast<double>(c2.b),
+                              0.92);
+        const float start_x = std::floor(world_clip.min_x / kDotMatrixSpacing) * kDotMatrixSpacing;
+        const float start_y = std::floor(world_clip.min_y / kDotMatrixSpacing) * kDotMatrixSpacing;
+        const double dot_r = 1.45;
+
+        for (float wy = start_y; wy <= world_clip.max_y + kDotMatrixSpacing; wy += kDotMatrixSpacing) {
+            const double sy = static_cast<double>(vp.world_to_screen({0.0f, wy}).y);
+            if (sy < static_cast<double>(screen_clip.min_y) - 3.0 ||
+                sy > static_cast<double>(screen_clip.max_y) + 3.0) {
+                continue;
+            }
+            for (float wx = start_x; wx <= world_clip.max_x + kDotMatrixSpacing; wx += kDotMatrixSpacing) {
+                const double sx = static_cast<double>(vp.world_to_screen({wx, 0.0f}).x);
+                if (sx < static_cast<double>(screen_clip.min_x) - 3.0 ||
+                    sx > static_cast<double>(screen_clip.max_x) + 3.0) {
+                    continue;
+                }
+                cairo_new_sub_path(cr);
+                cairo_arc(cr, sx, sy, dot_r, 0.0, 2.0 * kPi);
+            }
+        }
+        cairo_fill(cr);
+    } else if (bg.style == BackgroundStyle::InfiniteRuled) {
+        cairo_set_source_rgba(cr,
+                              static_cast<double>(c2.r),
+                              static_cast<double>(c2.g),
+                              static_cast<double>(c2.b),
+                              0.85);
+        cairo_set_line_width(cr, 1.0);
+
+        const float start_y = std::floor(world_clip.min_y / kRuledLineSpacing) * kRuledLineSpacing;
+        const double x0 = static_cast<double>(screen_clip.min_x);
+        const double x1 = static_cast<double>(screen_clip.max_x);
+
+        cairo_new_path(cr);
+        for (float wy = start_y; wy <= world_clip.max_y + kRuledLineSpacing; wy += kRuledLineSpacing) {
+            const double sy = std::floor(static_cast<double>(vp.world_to_screen({0.0f, wy}).y)) + 0.5;
+            if (sy < static_cast<double>(screen_clip.min_y) - 2.0 ||
+                sy > static_cast<double>(screen_clip.max_y) + 2.0) {
+                continue;
+            }
+            cairo_move_to(cr, x0, sy);
+            cairo_line_to(cr, x1, sy);
+        }
+        cairo_stroke(cr);
+    }
+}
+
 void CanvasRenderer::render_region_to_backing(const Rect& screen_clip,
                                               const Document& doc,
-                                              const Viewport& vp) {
+                                              const Viewport& vp,
+                                              const BackgroundConfig& bg) {
     if (!backing_ || screen_clip.empty()) {
         return;
     }
@@ -163,6 +264,8 @@ void CanvasRenderer::render_region_to_backing(const Rect& screen_clip,
         return;
     }
 
+    const Rect clamped{x0, y0, x1, y1};
+
     cairo_t* cr = cairo_create(backing_);
     cairo_rectangle(cr,
                     static_cast<double>(x0),
@@ -171,17 +274,10 @@ void CanvasRenderer::render_region_to_backing(const Rect& screen_clip,
                     static_cast<double>(y1 - y0));
     cairo_clip(cr);
 
-    // Fill matte dark blackboard background
-    const auto bg = AppState::kBoardBackground;
-    cairo_set_source_rgba(cr,
-                          static_cast<double>(bg.r),
-                          static_cast<double>(bg.g),
-                          static_cast<double>(bg.b),
-                          1.0);
-    cairo_paint(cr);
+    render_background_region(cr, clamped, vp, bg);
 
-    // Draw only AABB-visible strokes intersecting the clipped world rectangle
-    const Rect world_clip = vp.screen_to_world(Rect{x0, y0, x1, y1}).inflated(4.0f);
+    // Draw all AABB-visible strokes intersecting the clipped world rectangle
+    const Rect world_clip = vp.screen_to_world(clamped).inflated(8.0f);
     const auto visible = doc.query_visible(world_clip);
     for (const Stroke* stroke : visible) {
         draw_stroke_full(cr, *stroke, vp, false);
@@ -190,36 +286,58 @@ void CanvasRenderer::render_region_to_backing(const Rect& screen_clip,
     cairo_destroy(cr);
 }
 
-void CanvasRenderer::redraw_full(const Document& doc, const Viewport& vp) {
+void CanvasRenderer::redraw_full(const Document& doc, const Viewport& vp, const BackgroundConfig& bg) {
+    rendered_offset_ = vp.offset;
     render_region_to_backing(
         Rect::from_xywh(0.0f, 0.0f, static_cast<float>(width_), static_cast<float>(height_)),
-        doc, vp);
+        doc, vp, bg);
 }
 
 void CanvasRenderer::redraw_world_rect(const Rect& world_rect,
                                        const Document& doc,
-                                       const Viewport& vp) {
+                                       const Viewport& vp,
+                                       const BackgroundConfig& bg) {
     if (world_rect.empty()) {
         return;
     }
-    const Rect screen_rect = vp.world_to_screen(world_rect).inflated(4.0f);
-    render_region_to_backing(screen_rect, doc, vp);
+    if (rendered_offset_.distance_sq_to(vp.offset) > 0.25f) {
+        redraw_full(doc, vp, bg);
+        return;
+    }
+    const Rect screen_rect = vp.world_to_screen(world_rect).inflated(6.0f);
+    render_region_to_backing(screen_rect, doc, vp, bg);
 }
 
-void CanvasRenderer::pan_shift(Vec2 screen_delta, const Document& doc, const Viewport& vp) {
+void CanvasRenderer::pan_to(const Document& doc, const Viewport& vp, const BackgroundConfig& bg) {
     if (!backing_ || !scratch_surface_) {
         return;
     }
 
-    const float dx = std::round(screen_delta.x);
-    const float dy = std::round(screen_delta.y);
-    if (std::fabs(dx) < 0.5f && std::fabs(dy) < 0.5f) {
+    // Two-tone vertical Plain gradient is viewport-relative, so redraw cleanly on pan
+    if (bg.style == BackgroundStyle::Plain && !bg.theme.primary.rgb_near(bg.theme.secondary, 0.002f)) {
+        redraw_full(doc, vp, bg);
         return;
     }
 
-    // If pan jumps farther than the viewport, do a clean full redraw
-    if (std::fabs(dx) >= static_cast<float>(width_) || std::fabs(dy) >= static_cast<float>(height_)) {
-        redraw_full(doc, vp);
+    const float z = std::max(vp.zoom, 0.01f);
+    const float raw_dx = (rendered_offset_.x - vp.offset.x) * z;
+    const float raw_dy = (rendered_offset_.y - vp.offset.y) * z;
+    const int dx = static_cast<int>(std::lround(raw_dx));
+    const int dy = static_cast<int>(std::lround(raw_dy));
+
+    if (dx == 0 && dy == 0) {
+        return;
+    }
+
+    // Advance rendered_offset_ by the exact integer pixel shift we blit (zero accumulated drift)
+    rendered_offset_.x -= static_cast<float>(dx) / z;
+    rendered_offset_.y -= static_cast<float>(dy) / z;
+
+    Viewport snapped_vp = vp;
+    snapped_vp.offset = rendered_offset_;
+
+    if (std::abs(dx) >= width_ || std::abs(dy) >= height_) {
+        redraw_full(doc, snapped_vp, bg);
         return;
     }
 
@@ -234,20 +352,24 @@ void CanvasRenderer::pan_shift(Vec2 screen_delta, const Document& doc, const Vie
 
     std::swap(backing_, scratch_surface_);
 
-    // Repaint only the newly exposed horizontal and vertical edge strips
     const float w = static_cast<float>(width_);
     const float h = static_cast<float>(height_);
+    const float fdx = static_cast<float>(dx);
+    const float fdy = static_cast<float>(dy);
+    constexpr float kOverlap = 6.0f;
 
-    if (dx > 0.0f) {
-        render_region_to_backing(Rect::from_xywh(0.0f, 0.0f, dx + 2.0f, h), doc, vp);
-    } else if (dx < 0.0f) {
-        render_region_to_backing(Rect::from_xywh(w + dx - 2.0f, 0.0f, -dx + 2.0f, h), doc, vp);
+    if (dx > 0) {
+        render_region_to_backing(Rect::from_xywh(0.0f, 0.0f, fdx + kOverlap, h), doc, snapped_vp, bg);
+    } else if (dx < 0) {
+        render_region_to_backing(
+            Rect::from_xywh(w + fdx - kOverlap, 0.0f, -fdx + kOverlap, h), doc, snapped_vp, bg);
     }
 
-    if (dy > 0.0f) {
-        render_region_to_backing(Rect::from_xywh(0.0f, 0.0f, w, dy + 2.0f), doc, vp);
-    } else if (dy < 0.0f) {
-        render_region_to_backing(Rect::from_xywh(0.0f, h + dy - 2.0f, w, -dy + 2.0f), doc, vp);
+    if (dy > 0) {
+        render_region_to_backing(Rect::from_xywh(0.0f, 0.0f, w, fdy + kOverlap), doc, snapped_vp, bg);
+    } else if (dy < 0) {
+        render_region_to_backing(
+            Rect::from_xywh(0.0f, h + fdy - kOverlap, w, -fdy + kOverlap), doc, snapped_vp, bg);
     }
 }
 
@@ -276,7 +398,7 @@ void CanvasRenderer::begin_active_stroke(const Stroke& stroke, const Viewport& v
     cairo_t* cr = cairo_create(active_surface_);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
     cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
-    set_stroke_color(cr, stroke.color, true); // Highlighter always drawn opaque into active_surface_
+    set_stroke_color(cr, stroke.color, true);
     draw_dot(cr, stroke.points[0].position(), stroke.width_at(0), vp);
     cairo_destroy(cr);
 
@@ -297,7 +419,6 @@ Rect CanvasRenderer::append_active_stroke_segment(const Stroke& stroke, const Vi
     Rect dirty_world;
     const bool variable_w = stroke.pressure_sensitive && (stroke.kind == StrokeKind::Pen);
 
-    // Rasterize only the newly added quadratic midpoint segment(s) in O(1) time
     for (std::size_t i = active_rendered_points_; i < n; ++i) {
         if (i == 1) {
             const Vec2 p0 = stroke.points[0].position();
@@ -332,7 +453,6 @@ void CanvasRenderer::commit_active_stroke(const Stroke& stroke, const Viewport& 
         return;
     }
 
-    // Draw the final half-segment from the last midpoint to the final stroke point
     if (stroke.points.size() >= 2) {
         cairo_t* cr_act = cairo_create(active_surface_);
         cairo_set_line_cap(cr_act, CAIRO_LINE_CAP_ROUND);
@@ -351,7 +471,6 @@ void CanvasRenderer::commit_active_stroke(const Stroke& stroke, const Viewport& 
         cairo_destroy(cr_act);
     }
 
-    // Composite active_surface_ cleanly onto backing_ (uniform alpha for highlighter)
     cairo_t* cr = cairo_create(backing_);
     cairo_set_source_surface(cr, active_surface_, 0.0, 0.0);
     if (active_kind_ == StrokeKind::Highlighter) {
@@ -381,24 +500,74 @@ void CanvasRenderer::composite_to(cairo_t* cr, const CursorOverlay& cursor) cons
         }
     }
 
+    // Swipe-to-Clear active banner & live swipe gesture trail
+    if (cursor.swipe_clear.armed) {
+        cairo_save(cr);
+
+        // Refined top-center floating pill cue
+        const char* label = "SWIPE ACROSS BOARD TO CLEAR  |  ESC TO CANCEL";
+        cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+        cairo_set_font_size(cr, 11.5);
+        cairo_text_extents_t ext{};
+        cairo_text_extents(cr, label, &ext);
+
+        const double pad_x = 18.0;
+        const double pill_w = ext.width + 2.0 * pad_x;
+        const double pill_h = 32.0;
+        const double pill_x = 0.5 * (static_cast<double>(width_) - pill_w);
+        const double pill_y = 18.0;
+
+        draw_rounded_rect(cr, pill_x, pill_y, pill_w, pill_h, 16.0);
+        cairo_set_source_rgba(cr, 0.12, 0.14, 0.17, 0.92);
+        cairo_fill_preserve(cr);
+        cairo_set_source_rgba(cr, 0.933, 0.424, 0.302, 0.65);
+        cairo_set_line_width(cr, 1.2);
+        cairo_stroke(cr);
+
+        cairo_set_source_rgba(cr, 0.96, 0.97, 0.98, 0.92);
+        cairo_move_to(cr, pill_x + pad_x - ext.x_bearing, pill_y + 0.5 * (pill_h + ext.height));
+        cairo_show_text(cr, label);
+
+        // Live drag swipe trail indicator
+        if (cursor.swipe_clear.dragging) {
+            const double p = std::clamp(static_cast<double>(cursor.swipe_clear.progress), 0.0, 1.0);
+            cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+            cairo_set_source_rgba(cr, 0.933, 0.424, 0.302, 0.25 + 0.55 * p);
+            cairo_set_line_width(cr, 3.0 + 3.0 * p);
+            cairo_move_to(cr, static_cast<double>(cursor.swipe_clear.start_screen.x),
+                          static_cast<double>(cursor.swipe_clear.start_screen.y));
+            cairo_line_to(cr, static_cast<double>(cursor.swipe_clear.current_screen.x),
+                          static_cast<double>(cursor.swipe_clear.current_screen.y));
+            cairo_stroke(cr);
+
+            cairo_set_source_rgba(cr, 0.933, 0.424, 0.302, 0.85);
+            cairo_arc(cr, static_cast<double>(cursor.swipe_clear.current_screen.x),
+                      static_cast<double>(cursor.swipe_clear.current_screen.y),
+                      6.0 + 6.0 * p, 0.0, 2.0 * kPi);
+            cairo_stroke(cr);
+        }
+
+        cairo_restore(cr);
+    }
+
     // Subtle geometric cursor ring for Eraser or hovering Pen
-    if (cursor.visible) {
+    if (cursor.visible && !cursor.swipe_clear.armed) {
         cairo_save(cr);
         const double cx = static_cast<double>(cursor.screen_pos.x);
         const double cy = static_cast<double>(cursor.screen_pos.y);
 
         if (cursor.tool == ToolType::Eraser) {
-            cairo_set_source_rgba(cr, 0.90, 0.93, 0.96, 0.70);
+            cairo_set_source_rgba(cr, 0.90, 0.93, 0.96, 0.72);
             cairo_set_line_width(cr, 1.25);
-            cairo_arc(cr, cx, cy, static_cast<double>(cursor.eraser_radius), 0.0, 2.0 * 3.14159265358979323846);
+            cairo_arc(cr, cx, cy, static_cast<double>(cursor.eraser_radius), 0.0, 2.0 * kPi);
             cairo_stroke(cr);
         } else if (cursor.tool == ToolType::Pen) {
             cairo_set_source_rgba(cr,
                                   static_cast<double>(cursor.pen_color.r),
                                   static_cast<double>(cursor.pen_color.g),
                                   static_cast<double>(cursor.pen_color.b),
-                                  0.75);
-            cairo_arc(cr, cx, cy, 2.5, 0.0, 2.0 * 3.14159265358979323846);
+                                  0.78);
+            cairo_arc(cr, cx, cy, 2.5, 0.0, 2.0 * kPi);
             cairo_fill(cr);
         }
         cairo_restore(cr);

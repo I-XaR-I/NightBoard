@@ -2,6 +2,7 @@
 
 #include "core/app_state.hpp"
 #include "ui/canvas_widget.hpp"
+#include "ui/settings_modal.hpp"
 #include "ui/toolbar.hpp"
 
 #include <gtk/gtk.h>
@@ -34,6 +35,7 @@ private:
     GtkWidget* window_ = nullptr;
     std::unique_ptr<CanvasWidget> canvas_;
     std::unique_ptr<Toolbar> toolbar_;
+    std::unique_ptr<SettingsModal> settings_modal_;
 };
 
 } // namespace nb

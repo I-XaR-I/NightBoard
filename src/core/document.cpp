@@ -7,7 +7,6 @@ namespace nb {
 
 namespace {
 
-// Closest point parameter t in [0, 1] on segment (a, b) to point p.
 float closest_param_point_segment(Vec2 p, Vec2 a, Vec2 b) {
     const Vec2 ab = b - a;
     const float len_sq = ab.length_sq();
@@ -31,7 +30,7 @@ struct SegDistResult {
     float t = 0.0f; // parameter along segment (q0, q1)
 };
 
-// Standard closest-points computation between 2D segments (p0, p1) and (q0, q1).
+// Exact closest-points computation between 2D segments (p0, p1) and (q0, q1).
 SegDistResult segment_to_segment_dist(Vec2 p0, Vec2 p1, Vec2 q0, Vec2 q1) {
     const Vec2 d1 = p1 - p0;
     const Vec2 d2 = q1 - q0;
@@ -84,6 +83,32 @@ StrokePoint lerp_point(const StrokePoint& a, const StrokePoint& b, float t) {
         a.y + (b.y - a.y) * t,
         a.pressure + (b.pressure - a.pressure) * t
     };
+}
+
+// Binary-searches monotonic crossing of dist_sq(lerp(p0, p1, t), capsule) == r_sq.
+// Expects dist_sq(t_out) > r_sq and dist_sq(t_in) <= r_sq.
+float find_capsule_boundary(Vec2 p0, Vec2 p1, Vec2 cap_a, Vec2 cap_b,
+                            float r_sq, float t_out, float t_in) {
+    float lo = t_out;
+    float hi = t_in;
+    for (int iter = 0; iter < 14; ++iter) {
+        const float mid = 0.5f * (lo + hi);
+        const Vec2 pm = p0 + (p1 - p0) * mid;
+        if (point_to_segment_dist_sq(pm, cap_a, cap_b) <= r_sq) {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    return lo;
+}
+
+float polyline_length(const std::vector<StrokePoint>& pts) {
+    float total = 0.0f;
+    for (std::size_t i = 1; i < pts.size(); ++i) {
+        total += pts[i - 1].position().distance_to(pts[i].position());
+    }
+    return total;
 }
 
 } // namespace
@@ -148,7 +173,12 @@ EraseResult Document::erase_along_segment(Vec2 world_a, Vec2 world_b, float eras
     updated.reserve(strokes_.size());
 
     for (auto& stroke : strokes_) {
-        // Fast AABB rejection
+        // Ensure bounds are always valid even if stroke was mutated externally
+        if (stroke.bounds.empty() && !stroke.points.empty()) {
+            stroke.recompute_bounds();
+        }
+
+        // Fast AABB rejection (stroke.bounds already includes stroke.max_radius())
         if (!stroke.bounds.intersects(eraser_aabb)) {
             updated.push_back(std::move(stroke));
             continue;
@@ -165,7 +195,7 @@ EraseResult Document::erase_along_segment(Vec2 world_a, Vec2 world_b, float eras
             const float thresh = eraser_radius + 0.5f * stroke.width_at(0);
             if (point_to_segment_dist_sq(stroke.points[0].position(), world_a, world_b) <= thresh * thresh) {
                 result.modified = true;
-                result.dirty_world_bounds.union_with(stroke.bounds);
+                result.dirty_world_bounds.union_with(stroke.bounds.inflated(4.0f));
                 ++result.removed_strokes;
             } else {
                 updated.push_back(std::move(stroke));
@@ -173,82 +203,92 @@ EraseResult Document::erase_along_segment(Vec2 world_a, Vec2 world_b, float eras
             continue;
         }
 
-        std::vector<bool> pt_erased(n, false);
-        bool any_hit = false;
-        for (std::size_t i = 0; i < n; ++i) {
-            const float thresh = eraser_radius + 0.5f * stroke.width_at(i);
-            if (point_to_segment_dist_sq(stroke.points[i].position(), world_a, world_b) <= thresh * thresh) {
-                pt_erased[i] = true;
-                any_hit = true;
-            }
-        }
-
-        std::vector<bool> seg_erased(n - 1, false);
-        std::vector<SegDistResult> seg_dists(n - 1);
-        for (std::size_t i = 0; i + 1 < n; ++i) {
-            if (pt_erased[i] || pt_erased[i + 1]) {
-                seg_erased[i] = true;
-                continue;
-            }
-            const float seg_r = eraser_radius + 0.5f * std::max(stroke.width_at(i), stroke.width_at(i + 1));
-            const SegDistResult sd = segment_to_segment_dist(
-                stroke.points[i].position(),
-                stroke.points[i + 1].position(),
-                world_a,
-                world_b);
-            seg_dists[i] = sd;
-            if (sd.dist_sq <= seg_r * seg_r) {
-                seg_erased[i] = true;
-                any_hit = true;
-            }
-        }
-
-        if (!any_hit) {
-            updated.push_back(std::move(stroke));
-            continue;
-        }
-
-        // Stroke was modified — split into surviving fragments
-        result.modified = true;
-        result.dirty_world_bounds.union_with(stroke.bounds);
-
+        // Continuous pixel-style vector erasing:
+        // Distance to a convex capsule along any segment P(t) is convex in t in [0, 1],
+        // so the erased portion of every segment is a single exact interval [t_enter, t_exit].
+        bool stroke_hit = false;
         std::vector<std::vector<StrokePoint>> fragments;
         std::vector<StrokePoint> current;
 
         auto flush_fragment = [&]() {
-            if (current.size() >= 2) {
+            if (current.size() >= 2 && polyline_length(current) > 0.4f) {
                 fragments.push_back(std::move(current));
             }
             current.clear();
         };
 
-        for (std::size_t i = 0; i < n; ++i) {
-            if (!pt_erased[i]) {
-                current.push_back(stroke.points[i]);
+        auto append_if_distinct = [&](const StrokePoint& pt) {
+            if (current.empty() || current.back().position().distance_sq_to(pt.position()) > 1e-4f) {
+                current.push_back(pt);
+            }
+        };
 
-                // Handle eraser cutting cleanly across the middle of a long segment (i -> i+1)
-                if (i + 1 < n && seg_erased[i] && !pt_erased[i + 1]) {
-                    const float seg_len = stroke.points[i].position().distance_to(stroke.points[i + 1].position());
-                    const float seg_r = eraser_radius + 0.5f * std::max(stroke.width_at(i), stroke.width_at(i + 1));
-                    const float half_gap = (seg_len > 1e-4f) ? (seg_r / seg_len) : 1.0f;
-                    const float t_mid = seg_dists[i].s;
-                    const float t_left = std::clamp(t_mid - half_gap, 0.0f, 1.0f);
-                    const float t_right = std::clamp(t_mid + half_gap, 0.0f, 1.0f);
+        for (std::size_t i = 0; i + 1 < n; ++i) {
+            const StrokePoint& sp0 = stroke.points[i];
+            const StrokePoint& sp1 = stroke.points[i + 1];
+            const Vec2 p0 = sp0.position();
+            const Vec2 p1 = sp1.position();
 
-                    if (t_left > 0.02f) {
-                        current.push_back(lerp_point(stroke.points[i], stroke.points[i + 1], t_left));
-                    }
-                    flush_fragment();
+            const float seg_r = eraser_radius + 0.5f * std::max(stroke.width_at(i), stroke.width_at(i + 1));
+            const float r_sq = seg_r * seg_r;
 
-                    if (t_right < 0.98f) {
-                        current.push_back(lerp_point(stroke.points[i], stroke.points[i + 1], t_right));
-                    }
-                }
-            } else {
+            const SegDistResult sd = segment_to_segment_dist(p0, p1, world_a, world_b);
+            if (sd.dist_sq > r_sq) {
+                // Entire segment survives untouched
+                append_if_distinct(sp0);
+                append_if_distinct(sp1);
+                continue;
+            }
+
+            stroke_hit = true;
+            const bool start_in = point_to_segment_dist_sq(p0, world_a, world_b) <= r_sq;
+            const bool end_in = point_to_segment_dist_sq(p1, world_a, world_b) <= r_sq;
+
+            if (start_in && end_in) {
+                // Entire segment lies inside the eraser capsule
                 flush_fragment();
+            } else if (!start_in && end_in) {
+                // Surviving prefix [0, t_enter]
+                const float t_enter = find_capsule_boundary(p0, p1, world_a, world_b, r_sq, 0.0f, sd.s);
+                append_if_distinct(sp0);
+                if (t_enter > 1e-4f) {
+                    append_if_distinct(lerp_point(sp0, sp1, t_enter));
+                }
+                flush_fragment();
+            } else if (start_in && !end_in) {
+                // Surviving suffix [t_exit, 1]
+                flush_fragment();
+                const float t_exit = find_capsule_boundary(p0, p1, world_a, world_b, r_sq, 1.0f, sd.s);
+                if (t_exit < 1.0f - 1e-4f) {
+                    append_if_distinct(lerp_point(sp0, sp1, t_exit));
+                }
+                append_if_distinct(sp1);
+            } else {
+                // Eraser cuts cleanly across the middle of the segment: [0, t_enter] and [t_exit, 1]
+                const float t_enter = find_capsule_boundary(p0, p1, world_a, world_b, r_sq, 0.0f, sd.s);
+                const float t_exit = find_capsule_boundary(p0, p1, world_a, world_b, r_sq, 1.0f, sd.s);
+
+                append_if_distinct(sp0);
+                if (t_enter > 1e-4f) {
+                    append_if_distinct(lerp_point(sp0, sp1, t_enter));
+                }
+                flush_fragment();
+
+                if (t_exit < 1.0f - 1e-4f) {
+                    append_if_distinct(lerp_point(sp0, sp1, t_exit));
+                }
+                append_if_distinct(sp1);
             }
         }
         flush_fragment();
+
+        if (!stroke_hit) {
+            updated.push_back(std::move(stroke));
+            continue;
+        }
+
+        result.modified = true;
+        result.dirty_world_bounds.union_with(stroke.bounds.inflated(eraser_radius + 4.0f));
 
         if (fragments.empty()) {
             ++result.removed_strokes;

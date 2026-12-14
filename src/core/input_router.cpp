@@ -17,6 +17,11 @@ void InputRouter::reset_session() {
     suppressed_touch_ids_.clear();
 }
 
+void InputRouter::cancel_active_interaction() {
+    interaction_ = InteractionKind::Idle;
+    stylus_down_ = false;
+}
+
 bool InputRouter::is_stylus(DeviceKind kind) const {
     return kind == DeviceKind::StylusPen || kind == DeviceKind::StylusEraser;
 }
@@ -375,6 +380,13 @@ void InputRouter::process_touch_event(const InputEvent& ev, std::vector<RouterAc
 }
 
 void InputRouter::process_mouse_event(const InputEvent& ev, std::vector<RouterAction>& actions) {
+    // Recover from drivers that omit GDK_PROXIMITY_OUT after stylus lift
+    if (stylus_in_proximity_ && !stylus_down_ &&
+        ev.phase == EventPhase::Down &&
+        (ev.timestamp_ms - last_stylus_activity_ms_) > 500.0) {
+        stylus_in_proximity_ = false;
+    }
+
     // Ignore synthesized mouse events while a real stylus or touch interaction is active
     if (interaction_ != InteractionKind::Idle && active_device_ != DeviceKind::Mouse) {
         return;
@@ -385,6 +397,22 @@ void InputRouter::process_mouse_event(const InputEvent& ev, std::vector<RouterAc
 
     switch (ev.phase) {
         case EventPhase::Down: {
+            // If a prior Mouse Up was missed (e.g. released over a popover/outside window), finish it cleanly
+            if (interaction_ == InteractionKind::Drawing) {
+                RouterAction end_prev;
+                end_prev.type = RouterActionType::EndStroke;
+                end_prev.effective_tool = active_interaction_tool_;
+                end_prev.screen_pos = ev.pos;
+                end_prev.pressure = 0.5f;
+                actions.push_back(end_prev);
+                interaction_ = InteractionKind::Idle;
+            } else if (interaction_ == InteractionKind::Panning) {
+                RouterAction end_pan;
+                end_pan.type = RouterActionType::EndPan;
+                actions.push_back(end_pan);
+                interaction_ = InteractionKind::Idle;
+            }
+
             const ToolType tool = resolve_tool(DeviceKind::Mouse);
             active_device_ = DeviceKind::Mouse;
             active_pointer_id_ = ev.pointer_id;

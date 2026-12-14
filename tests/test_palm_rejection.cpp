@@ -188,3 +188,26 @@ NB_TEST(spacebar_temporary_pan_overrides_mouse_without_changing_tool) {
     NB_EXPECT(up.size() == 1 && up[0].type == RouterActionType::EndPan);
     NB_EXPECT(router.active_tool() == ToolType::Highlighter);
 }
+
+NB_TEST(mouse_recovers_from_missing_proximity_out_and_missed_mouse_up) {
+    InputRouter router;
+    router.set_active_tool(ToolType::Eraser);
+
+    // Stylus lifts WITHOUT sending ProximityOut (common on some drivers)
+    (void)router.process_event(make_stylus(EventPhase::Down, {50, 50}, 1000.0));
+    (void)router.process_event(make_stylus(EventPhase::Up, {60, 60}, 1050.0));
+    NB_EXPECT(router.stylus_in_proximity());
+
+    // Genuine mouse click > 500 ms later recovers cleanly and begins erasing
+    auto m1 = router.process_event(make_mouse(EventPhase::Down, {100, 100}, 1700.0));
+    NB_EXPECT(!router.stylus_in_proximity());
+    NB_EXPECT(m1.size() == 1 && m1[0].type == RouterActionType::BeginStroke);
+    NB_EXPECT(m1[0].effective_tool == ToolType::Eraser);
+
+    // Simulate a missed Mouse Up (e.g., released over popover) followed by a new Mouse Down
+    auto m2 = router.process_event(make_mouse(EventPhase::Down, {140, 140}, 1800.0));
+    NB_EXPECT(m2.size() == 2);
+    NB_EXPECT(m2[0].type == RouterActionType::EndStroke);
+    NB_EXPECT(m2[1].type == RouterActionType::BeginStroke);
+    NB_EXPECT(m2[1].effective_tool == ToolType::Eraser);
+}

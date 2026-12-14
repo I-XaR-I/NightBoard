@@ -31,6 +31,7 @@ add_library(nightboard_core STATIC
     src/core/document.cpp
     src/core/viewport.cpp
     src/core/input_router.cpp
+    src/core/hex_palette.cpp
     src/core/app_state.cpp
 )
 target_include_directories(nightboard_core PUBLIC
@@ -48,6 +49,7 @@ if(NIGHTBOARD_BUILD_TESTS)
         tests/test_palm_rejection.cpp
         tests/test_document_eraser.cpp
         tests/test_stroke_smoothing.cpp
+        tests/test_hex_and_state.cpp
     )
     target_link_libraries(nightboard_tests PRIVATE
         nightboard_core
@@ -75,6 +77,8 @@ if(NIGHTBOARD_BUILD_GUI)
             src/render/icon_renderer.cpp
             src/ui/main_window.cpp
             src/ui/canvas_widget.cpp
+            src/ui/hex_picker_widget.cpp
+            src/ui/settings_modal.cpp
             src/ui/toolbar.cpp
         )
 
