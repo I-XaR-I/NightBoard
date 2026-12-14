@@ -206,13 +206,13 @@ void CanvasRenderer::render_background_region(cairo_t* cr,
         const double dot_r = 1.45;
 
         for (float wy = start_y; wy <= world_clip.max_y + kDotMatrixSpacing; wy += kDotMatrixSpacing) {
-            const double sy = static_cast<double>(vp.world_to_screen({0.0f, wy}).y);
+            const double sy = static_cast<double>(vp.world_to_screen(Vec2{0.0f, wy}).y);
             if (sy < static_cast<double>(screen_clip.min_y) - 3.0 ||
                 sy > static_cast<double>(screen_clip.max_y) + 3.0) {
                 continue;
             }
             for (float wx = start_x; wx <= world_clip.max_x + kDotMatrixSpacing; wx += kDotMatrixSpacing) {
-                const double sx = static_cast<double>(vp.world_to_screen({wx, 0.0f}).x);
+                const double sx = static_cast<double>(vp.world_to_screen(Vec2{wx, 0.0f}).x);
                 if (sx < static_cast<double>(screen_clip.min_x) - 3.0 ||
                     sx > static_cast<double>(screen_clip.max_x) + 3.0) {
                     continue;
@@ -236,7 +236,7 @@ void CanvasRenderer::render_background_region(cairo_t* cr,
 
         cairo_new_path(cr);
         for (float wy = start_y; wy <= world_clip.max_y + kRuledLineSpacing; wy += kRuledLineSpacing) {
-            const double sy = std::floor(static_cast<double>(vp.world_to_screen({0.0f, wy}).y)) + 0.5;
+            const double sy = std::floor(static_cast<double>(vp.world_to_screen(Vec2{0.0f, wy}).y)) + 0.5;
             if (sy < static_cast<double>(screen_clip.min_y) - 2.0 ||
                 sy > static_cast<double>(screen_clip.max_y) + 2.0) {
                 continue;

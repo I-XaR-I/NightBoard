@@ -180,3 +180,21 @@ Following hands-on testing of the `.deb` on Linux Mint, resolved both critical b
 
 ### Next Steps
 - Push to `origin/main` to trigger the automated `ubuntu-22.04` `.deb` build and install/verify Prototype v2 on Linux Mint.
+
+---
+
+## Entry #6 — 2026-12-14 — Fix `world_to_screen` Overload Ambiguity in `canvas_renderer.cpp`
+
+### Summary
+Resolved the GCC overload-ambiguity compile error on `ubuntu-22.04` CI caused by braced-initializer calls to `Viewport::world_to_screen({...})` in `src/render/canvas_renderer.cpp`, and audited all `world_to_screen` and `screen_to_world` call sites across `src/` and `tests/`.
+
+### Changes Made
+- `src/render/canvas_renderer.cpp` — Qualified the three braced-init calls (lines 209, 215, 239) explicitly with `Vec2{...}` (`vp.world_to_screen(Vec2{0.0f, wy})` and `vp.world_to_screen(Vec2{wx, 0.0f})`).
+- `tasks.md` — Recorded completion of the overload-ambiguity fix.
+
+### Verification Outcomes
+- Audited all `world_to_screen` / `screen_to_world` call sites across `src/` and `tests/`: zero remaining unqualified braced-init calls.
+- Re-ran macOS ARM64 headless core unit tests (`clang++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion`) — **0 warnings, 18/18 tests passed**.
+
+### Next Steps
+- Push to `origin/main` to trigger a fresh `ubuntu-22.04` GitHub Actions `.deb` build for Prototype v2 testing on Linux Mint.

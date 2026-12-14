@@ -61,6 +61,7 @@
 
 ## Milestone 7: Linux Mint Hardware Testing & Optimization
 - [x] Initial `.deb` install and launch verification on Linux Mint VMware VM
+- [x] Fix `world_to_screen` braced-init overload ambiguity in `src/render/canvas_renderer.cpp`
 - [ ] Re-test Prototype v2 `.deb` on Linux Mint VMware VM (continuous multi-pass eraser, Swipe-to-Clear, infinite panning, hex picker, sliders, Background Settings modal)
 - [ ] Profile RAM, CPU, and frame latency on Linux Mint x86_64 VMware
 - [ ] Test stylus, touch, palm rejection, and eraser-tip flip on physical Linux Mint x86_64 touchscreen device
