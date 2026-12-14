@@ -8,7 +8,7 @@
 - [x] Initialize `tasks.md` and `work.md` (Entry #1)
 - [x] Configure local Git identity (`Aakash` / `aakashdubey9989@gmail.com`) and attach GitHub `origin` remote
 - [x] Review and approve tech stack and architecture plan
-- [ ] Complete initial authenticated `git push -u origin main` to GitHub
+- [x] Complete initial authenticated `git push -u origin main` to GitHub
 
 ## Milestone 1: Project Scaffolding & Build Verification
 - [x] Create `CMakeLists.txt` (C++20, GTK 4.6 baseline + Cairo, standalone headless core + test targets)
