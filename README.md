@@ -12,18 +12,44 @@ A lightweight, low-latency blackboard application for teachers targeting **Linux
 
 ---
 
-## Linux Mint (x86_64) — Build & Run
+## Option A: Install Pre-Built `.deb` on Linux Mint (Recommended)
+
+Every push to `main` builds a fresh `nightboard_amd64.deb` package via GitHub Actions on **Ubuntu 22.04** (`glibc 2.35` + `GTK 4.6`), compatible with both **Linux Mint 21.x** and **Linux Mint 22.x**.
+
+1. Open the repository's **Actions** tab on GitHub and select the latest **Build Linux Mint amd64 .deb** workflow run.
+2. Under **Artifacts**, download **`nightboard_amd64.deb`** and unzip it to extract `nightboard_amd64.deb`.
+3. Install it with `apt` (automatically resolves `libgtk-4-1` and `libcairo2`):
+   ```bash
+   sudo apt update && sudo apt install -y ./nightboard_amd64.deb
+   ```
+4. Launch **NightBoard** from the Linux Mint Cinnamon menu (**Education** or **Graphics**), or from a terminal:
+   ```bash
+   nightboard
+   ```
+   For VMware without 3D acceleration or older GPUs where `llvmpipe` is slow, use the software Cairo renderer (also available via right-click on the NightBoard menu entry -> **Launch with Software Renderer**):
+   ```bash
+   nightboard --software-render
+   ```
+
+To uninstall cleanly at any time:
+```bash
+sudo apt remove nightboard
+```
+
+---
+
+## Option B: Build from Source on Linux Mint (x86_64)
 
 Works on both **Linux Mint 21.x** (GTK 4.6) and **Linux Mint 22.x** (GTK 4.14).
 
 ### 1. Install dependencies (one-time)
 ```bash
-sudo apt update && sudo apt install -y build-essential cmake ninja-build pkg-config libgtk-4-dev
+sudo apt update && sudo apt install -y git build-essential cmake ninja-build pkg-config libgtk-4-dev dpkg-dev
 ```
 
-### 2. Clone / pull and build (one-liner)
+### 2. Clone / pull and build
 ```bash
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr && cmake --build build
 ```
 
 ### 3. Run unit tests
@@ -31,16 +57,15 @@ cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release && cmake --build build
 ctest --test-dir build --output-on-failure
 ```
 
-### 4. Launch NightBoard
-- **Standard launch (hardware OpenGL when available):**
-  ```bash
-  ./build/nightboard
-  ```
-- **Software rendering mode (recommended for VMware without 3D acceleration or older GPUs with slow `llvmpipe`):**
-  ```bash
-  ./build/nightboard --software-render
-  ```
-  *(Internally sets `GSK_RENDERER=cairo` before GTK initializes.)*
+### 4. Launch directly or build a local `.deb`
+```bash
+# Run locally from build directory:
+./build/nightboard
+./build/nightboard --software-render
+
+# Or generate nightboard_amd64.deb locally:
+(cd build && cpack -G DEB)
+```
 
 ---
 

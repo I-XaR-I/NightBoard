@@ -1,0 +1,18 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=NightBoard
+GenericName=Blackboard
+Comment=Lightweight low-latency blackboard for teachers with stylus and palm rejection
+Exec=nightboard
+Icon=nightboard
+Terminal=false
+Categories=Education;Graphics;
+Keywords=blackboard;whiteboard;chalkboard;stylus;drawing;teaching;
+StartupNotify=true
+StartupWMClass=org.nightboard.NightBoard
+Actions=SoftwareRender;
+
+[Desktop Action SoftwareRender]
+Name=Launch with Software Renderer
+Exec=nightboard --software-render

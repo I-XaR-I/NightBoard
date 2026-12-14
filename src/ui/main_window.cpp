@@ -69,6 +69,10 @@ std::string find_css_path() {
     const std::string candidates[] = {
         "style.css",
         "src/ui/style.css",
+#ifdef NIGHTBOARD_INSTALL_DATA_DIR
+        std::string(NIGHTBOARD_INSTALL_DATA_DIR) + "/style.css",
+#endif
+        "/usr/share/nightboard/style.css",
 #ifdef NIGHTBOARD_SOURCE_DIR
         std::string(NIGHTBOARD_SOURCE_DIR) + "/src/ui/style.css",
 #endif
@@ -86,6 +90,7 @@ std::string find_css_path() {
 
 MainWindow::MainWindow(GtkApplication* app) {
     load_css();
+    gtk_window_set_default_icon_name("nightboard");
 
     window_ = gtk_application_window_new(app);
     gtk_window_set_title(GTK_WINDOW(window_), "NightBoard");

@@ -16,7 +16,7 @@
 - [x] Scaffold `src/core/`, `src/render/`, `src/ui/`, and `tests/` directories
 - [x] Implement minimal fullscreen/windowed dark blackboard shell (`GtkApplication` + `GtkDrawingArea`)
 - [x] Verify headless core unit test build and pass all 13 tests on macOS ARM64 (`clang++`)
-- [ ] Verify native x86_64 build and launch on Linux Mint (VMware)
+- [ ] Verify automated GitHub Actions `.deb` build and CTest run on `ubuntu-22.04`
 
 ## Milestone 2: Core Data Model & Rendering Engine
 - [x] Implement `src/core/types.hpp`, `stroke`, `document`, `viewport`, and `app_state`
@@ -47,8 +47,16 @@
 - [x] Add compact inline popover for color swatches, stroke widths, eraser sizes, and palm-rejection mode cycle button
 - [x] Wire keyboard shortcuts (`1`–`4` tools, `Space` pan, `F11` fullscreen, `Ctrl+Q` quit)
 
-## Milestone 6: Linux Mint Hardware Testing & Optimization
-- [ ] First native x86_64 compile and test on Linux Mint VMware VM (X11 and `--software-render`)
+## Milestone 6: Desktop Integration, `.deb` Packaging & CI/CD
+- [x] Create minimal geometric SVG app icon (`packaging/nightboard.svg`)
+- [x] Create Cinnamon-ready desktop entry (`packaging/nightboard.desktop` with Education/Graphics categories & software-render action)
+- [x] Add FHS install rules and CPack `amd64` `.deb` configuration (`libgtk-4-1 (>= 4.6)`, `libcairo2`, `dpkg-shlibdeps`) to `CMakeLists.txt`
+- [x] Update `main_window.cpp` to resolve `/usr/share/nightboard/style.css` alongside local dev paths and embedded fallback
+- [x] Add GitHub Actions workflow (`.github/workflows/build-deb.yml` on `ubuntu-22.04`) building, testing, verifying, and uploading `nightboard_amd64.deb`
+- [x] Update `README.md` with `.deb` download and `apt install` instructions
+
+## Milestone 7: Linux Mint Hardware Testing & Optimization
+- [ ] Install `nightboard_amd64.deb` on Linux Mint VMware VM and verify launch (standard & `--software-render`)
 - [ ] Profile RAM, CPU, and frame latency on Linux Mint x86_64 VMware
 - [ ] Test stylus, touch, palm rejection, and eraser-tip flip on physical Linux Mint x86_64 touchscreen device
 - [ ] Verify clean behavior under both X11 (Cinnamon default) and Wayland sessions

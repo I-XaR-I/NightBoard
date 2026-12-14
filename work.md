@@ -99,3 +99,29 @@ Configured local Git author identity and linked the GitHub `origin` remote, crea
 ### Next Steps
 - Push commits to GitHub once authenticated locally (`git push -u origin main`).
 - Pull on Linux Mint VMware VM, run CMake/Ninja build, run CTest, and test drawing, highlighting, erasing, panning, and `--software-render`.
+
+---
+
+## Entry #3 — 2026-12-14 — Linux Mint Desktop Integration, `.deb` Packaging & GitHub Actions CI
+
+### Summary
+Added Linux Mint desktop integration assets (minimal geometric SVG icon and `.desktop` menu entry), configured CMake FHS install rules and CPack `amd64` `.deb` packaging, updated runtime CSS resolution for both installed and local dev executions, and created a GitHub Actions workflow targeting `ubuntu-22.04` (`glibc 2.35` / `GTK 4.6`) to build, test, package, and upload `nightboard_amd64.deb` on every push to `main`.
+
+### Files Created
+- `packaging/nightboard.svg` — Minimal, crisp geometric SVG application icon (dark matte charcoal tile, chalk stroke curve, subtle cyan highlighter accent, geometric angled stylus nib; strictly zero emojis or novelty art).
+- `packaging/nightboard.desktop` — FreeDesktop `.desktop` launcher (`Education;Graphics;` categories, `StartupWMClass=org.nightboard.NightBoard`, and a right-click `Launch with Software Renderer` desktop action invoking `nightboard --software-render`).
+- `.github/workflows/build-deb.yml` — Automated CI pipeline on `ubuntu-22.04` triggered on pushes to `main` and `workflow_dispatch`: installs GTK 4.6 dev packages, builds `nightboard` + `nightboard_tests` (Release / Ninja), runs `ctest --output-on-failure`, runs `cpack -G DEB`, verifies all 4 installed paths inside `nightboard_amd64.deb`, and uploads `nightboard_amd64.deb` as a workflow artifact.
+
+### Files Modified
+- `CMakeLists.txt` — Added `GNUInstallDirs` install rules (`/usr/bin/nightboard`, `/usr/share/nightboard/style.css`, `/usr/share/icons/hicolor/scalable/apps/nightboard.svg`, `/usr/share/applications/nightboard.desktop`), `NIGHTBOARD_INSTALL_DATA_DIR` compile definition, and CPack `DEB` packaging (`nightboard_amd64.deb`, `CPACK_STRIP_FILES ON`, `libgtk-4-1 (>= 4.6)`, `libcairo2`, plus `CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON`).
+- `src/ui/main_window.cpp` — Updated `find_css_path()` to check local dev paths, `NIGHTBOARD_INSTALL_DATA_DIR/style.css`, `/usr/share/nightboard/style.css`, and `NIGHTBOARD_SOURCE_DIR/src/ui/style.css` before falling back to the embedded stylesheet; added `gtk_window_set_default_icon_name("nightboard")`.
+- `README.md` — Documented Option A (downloading and installing `nightboard_amd64.deb` from GitHub Actions via `sudo apt install -y ./nightboard_amd64.deb`) alongside Option B (building from source or generating a local `.deb`).
+- `tasks.md` — Added Milestone 6 (Desktop Integration, `.deb` Packaging & CI/CD) and updated completion status.
+
+### Verification Outcomes
+- **macOS ARM64 Headless Regression Tests:** Recompiled with Apple Clang (`clang++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion`) — **0 warnings, 13/13 tests passed**.
+- **CI Build Verification:** Ready to trigger automatically upon pushing `main` to GitHub.
+
+### Next Steps
+- Push `main` to GitHub (`git push -u origin main`) to trigger the first `Build Linux Mint amd64 .deb` GitHub Actions run.
+- Download `nightboard_amd64.deb` from the workflow artifacts and install/test on the Linux Mint VMware VM.

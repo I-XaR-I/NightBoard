@@ -1,0 +1,68 @@
+name: Build Linux Mint amd64 .deb
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-deb:
+    name: Build & Package (Ubuntu 22.04 / GTK 4.6 / x86_64)
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libgtk-4-dev \
+            dpkg-dev
+
+      - name: Configure CMake (Release / GTK 4.6 baseline)
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX=/usr \
+            -DNIGHTBOARD_BUILD_TESTS=ON \
+            -DNIGHTBOARD_BUILD_GUI=ON
+
+      - name: Build nightboard and nightboard_tests
+        run: |
+          cmake --build build --parallel
+          test -x build/nightboard
+          test -x build/nightboard_tests
+
+      - name: Run unit tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Build amd64 .deb package
+        working-directory: build
+        run: cpack -G DEB
+
+      - name: Verify .deb package metadata and contents
+        run: |
+          test -f build/nightboard_amd64.deb
+          dpkg-deb --info build/nightboard_amd64.deb
+          dpkg-deb --contents build/nightboard_amd64.deb
+          dpkg-deb --contents build/nightboard_amd64.deb | grep -Fq "./usr/bin/nightboard"
+          dpkg-deb --contents build/nightboard_amd64.deb | grep -Fq "./usr/share/nightboard/style.css"
+          dpkg-deb --contents build/nightboard_amd64.deb | grep -Fq "./usr/share/icons/hicolor/scalable/apps/nightboard.svg"
+          dpkg-deb --contents build/nightboard_amd64.deb | grep -Fq "./usr/share/applications/nightboard.desktop"
+
+      - name: Upload nightboard_amd64.deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightboard_amd64.deb
+          path: build/nightboard_amd64.deb
+          if-no-files-found: error
